@@ -8,6 +8,6 @@ const supabaseUrl =
     ? envUrl
     : "https://ruzgvfzbgsnhvlekpwbd.supabase.co";
 
-const supabaseAnonKey = envKey || "sb_publishable_GbexSAhec7tbrdGlAsqsdA_4Z-bQ6gn";
+const supabaseAnonKey = envKey || "PASTE_YOUR_EXACT_SUPABASE_ANON_KEY_HERE";
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
