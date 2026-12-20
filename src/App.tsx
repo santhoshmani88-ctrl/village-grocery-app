@@ -42,7 +42,9 @@ function isWindowOpen(settings: Settings | null): boolean {
 }
 
 export default function App() {
-  const isAdminRoute = window.location.hash === "#admin";
+  const [hash, setHash] = useState(() => window.location.hash);
+  const isAdminRoute = hash === "#admin";
+
   const [settings, setSettings] = useState<Settings | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [category, setCategory] = useState<string>("All");
@@ -58,6 +60,7 @@ export default function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [sessionUser, setSessionUser] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [newItem, setNewItem] = useState({
     name: "",
     category: "Vegetables" as Item["category"],
@@ -75,6 +78,12 @@ export default function App() {
     if (s) setSettings(s as Settings);
     if (list) setItems(list as Item[]);
   }
+
+  useEffect(() => {
+    const onHashChange = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
 
   useEffect(() => {
     void loadAll();
@@ -133,14 +142,24 @@ export default function App() {
   }
 
   async function signInAdmin() {
+    setMsg("");
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) return setMsg(error.message);
     setSessionUser(data.user.email ?? null);
   }
 
+  async function signOutAdmin() {
+    setMsg("");
+    const { error } = await supabase.auth.signOut();
+    if (error) return setMsg(error.message);
+    setSessionUser(null);
+  }
+
   async function saveItem() {
+    setMsg("");
+    if (!newItem.name.trim()) return setMsg("Enter an item name.");
     const { error } = await supabase.from("items").insert({
-      name: newItem.name,
+      name: newItem.name.trim(),
       category: newItem.category,
       image_url: newItem.image_url,
       price_per_kg_paise: Math.round(Number(newItem.price_kg) * 100),
@@ -150,6 +169,7 @@ export default function App() {
     });
     if (error) return setMsg(error.message);
     setMsg("Item saved!");
+    setNewItem((prev) => ({ ...prev, name: "", image_url: "" }));
     await loadAll();
   }
 
@@ -161,16 +181,31 @@ export default function App() {
         {!sessionUser ? (
           <div style={{ display: "grid", gap: 8, maxWidth: 320 }}>
             <input placeholder="Admin email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input
+              type="password"
+              placeholder="Password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
             <button onClick={signInAdmin}>Login</button>
           </div>
         ) : (
           <div>
-            <p>Signed in as {sessionUser}</p>
+            <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 12 }}>
+              <span>Signed in as {sessionUser}</span>
+              <button onClick={signOutAdmin}>Logout</button>
+            </div>
             <h3>Add Daily Item</h3>
             <div style={{ display: "grid", gap: 8, maxWidth: 420 }}>
-              <input placeholder="Name (e.g. Tomato)" value={newItem.name} onChange={(e) => setNewItem({ ...newItem, name: e.target.value })} />
-              <select value={newItem.category} onChange={(e) => setNewItem({ ...newItem, category: e.target.value as Item["category"] })}>
+              <input
+                placeholder="Name (e.g. Tomato)"
+                value={newItem.name}
+                onChange={(e) => setNewItem({ ...newItem, name: e.target.value })}
+              />
+              <select
+                value={newItem.category}
+                onChange={(e) => setNewItem({ ...newItem, category: e.target.value as Item["category"] })}
+              >
                 <option>Vegetables</option>
                 <option>Fruits</option>
                 <option>Grocery</option>
@@ -178,19 +213,48 @@ export default function App() {
               <input
                 type="file"
                 accept="image/*"
+                disabled={uploading}
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   if (!file) return;
+                  setUploading(true);
                   setMsg("Compressing & uploading...");
-                  const url = await uploadGroceryImage(file, newItem.name || "item");
-                  setNewItem((prev) => ({ ...prev, image_url: url }));
-                  setMsg("Photo uploaded!");
+                  try {
+                    const url = await uploadGroceryImage(file, newItem.name || "item");
+                    setNewItem((prev) => ({ ...prev, image_url: url }));
+                    setMsg("Photo uploaded!");
+                  } catch (err: any) {
+                    setMsg(`Upload failed: ${err?.message || "unknown error"}`);
+                  } finally {
+                    setUploading(false);
+                  }
                 }}
               />
-              <input placeholder="Price per kg (₹)" value={newItem.price_kg} onChange={(e) => setNewItem({ ...newItem, price_kg: e.target.value })} />
-              <input placeholder="Discount %" value={newItem.discount_pct} onChange={(e) => setNewItem({ ...newItem, discount_pct: e.target.value })} />
-              <input placeholder="Stock in kg" value={newItem.stock_kg} onChange={(e) => setNewItem({ ...newItem, stock_kg: e.target.value })} />
-              <button onClick={saveItem}>Save Item</button>
+              {newItem.image_url && (
+                <img
+                  src={newItem.image_url}
+                  alt="Preview"
+                  style={{ width: 140, height: 96, objectFit: "cover", borderRadius: 6 }}
+                />
+              )}
+              <input
+                placeholder="Price per kg (₹)"
+                value={newItem.price_kg}
+                onChange={(e) => setNewItem({ ...newItem, price_kg: e.target.value })}
+              />
+              <input
+                placeholder="Discount %"
+                value={newItem.discount_pct}
+                onChange={(e) => setNewItem({ ...newItem, discount_pct: e.target.value })}
+              />
+              <input
+                placeholder="Stock in kg"
+                value={newItem.stock_kg}
+                onChange={(e) => setNewItem({ ...newItem, stock_kg: e.target.value })}
+              />
+              <button disabled={uploading} onClick={saveItem}>
+                Save Item
+              </button>
             </div>
           </div>
         )}
@@ -202,9 +266,7 @@ export default function App() {
   return (
     <div style={{ maxWidth: 820, margin: "0 auto", fontFamily: "sans-serif", padding: 12 }}>
       {settings?.banner_enabled && (
-        <div style={{ background: "#fef3c7", padding: 10, marginBottom: 10 }}>
-          {settings.banner_text}
-        </div>
+        <div style={{ background: "#fef3c7", padding: 10, marginBottom: 10 }}>{settings.banner_text}</div>
       )}
 
       {settings?.access_gate_enabled && (
@@ -221,7 +283,9 @@ export default function App() {
 
       <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
         {["All", "Fruits", "Vegetables", "Grocery"].map((c) => (
-          <button key={c} onClick={() => setCategory(c)}>{c}</button>
+          <button key={c} onClick={() => setCategory(c)}>
+            {c}
+          </button>
         ))}
       </div>
 
@@ -235,8 +299,12 @@ export default function App() {
                 <img src={item.image_url} alt={item.name} style={{ width: "100%", height: 120, objectFit: "cover" }} />
               )}
               <h3>{item.name}</h3>
-              <p>₹{per100.toFixed(2)} / 100g {item.discount_pct > 0 ? `(${item.discount_pct}% off)` : ""}</p>
-              <p>Stock: {item.stock_grams}g {soldOut ? "• Out of stock" : ""}</p>
+              <p>
+                ₹{per100.toFixed(2)} / 100g {item.discount_pct > 0 ? `(${item.discount_pct}% off)` : ""}
+              </p>
+              <p>
+                Stock: {item.stock_grams}g {soldOut ? "• Out of stock" : ""}
+              </p>
               <select
                 disabled={soldOut || !windowOpen}
                 value={cartGrams[item.id] || 0}
@@ -280,7 +348,10 @@ export default function App() {
         <div style={{ border: "2px solid #111", padding: 14, marginTop: 16 }}>
           <h3>Invoice — Order #{String(invoice.order_id).slice(0, 8)}</h3>
           <p>Total: ₹{(invoice.total_paise / 100).toFixed(2)} (COD)</p>
-          <p>Promised Delivery: {new Date(invoice.promised_delivery_by).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</p>
+          <p>
+            Promised Delivery:{" "}
+            {new Date(invoice.promised_delivery_by).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}
+          </p>
           <button onClick={() => window.print()}>Print / Save PDF Invoice</button>
         </div>
       )}
